@@ -1,0 +1,69 @@
+---
+# roles/webapp/tasks/main.yml
+
+# ==========================================================
+# 1. PREREQUISITES: INSTALL DOCKER AND PYTHON SDK (NEW ADDITION)
+# ==========================================================
+- name: Install Docker and required Python dependencies
+  apt:
+    name:
+      - docker.io       # Installs the Docker engine
+      - python3-docker  # Installs the Python SDK required for Ansible's docker modules
+      - python3-pip
+    state: present
+    update_cache: yes
+  become: yes
+
+- name: Ensure Docker service is running and enabled
+  service:
+    name: docker
+    state: started
+    enabled: yes
+  become: yes
+
+# ==========================================================
+# 2. DEPLOYMENT STEPS
+# ==========================================================
+- name: Create deployment directory
+  file:
+    path: /root/flask_app_deploy
+    state: directory
+    mode: '0755'
+  become: yes
+
+- name: Copy Dockerfile
+  copy:
+    src: Dockerfile
+    dest: /root/flask_app_deploy/Dockerfile
+  become: yes
+
+- name: Copy Flask app folder
+  copy:
+    src: flask_app/
+    dest: /root/flask_app_deploy/flask_app/
+  become: yes
+
+- name: Build flaskapp Docker image
+  community.docker.docker_image:
+    name: flaskapp
+    source: build
+    build:
+      path: /root/flask_app_deploy
+      dockerfile: Dockerfile
+  become: yes
+
+- name: Run Flask container
+  community.docker.docker_container:
+    name: flaskapp
+    image: flaskapp
+    state: started
+    restart_policy: always
+    published_ports:
+      - "5000:5000"
+    env:
+      # 172.17.0.1 is the default bridge IP for the host from inside the Docker container
+      DB_HOST: "172.17.0.1"
+      DB_USER: "{{ db_user }}"
+      DB_PASSWORD: "{{ db_pass }}"
+      DB_NAME: "{{ db_name }}"
+  become: yes

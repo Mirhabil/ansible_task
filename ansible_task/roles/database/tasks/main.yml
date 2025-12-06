@@ -1,0 +1,75 @@
+---
+# roles/database/tasks/main.yml
+
+- name: Install MariaDB
+  apt:
+    name: mariadb-server
+    state: present
+    update_cache: yes
+  become: yes
+
+- name: Ensure MariaDB is running
+  service:
+    name: mariadb
+    state: started
+    enabled: yes
+  become: yes
+
+# --- FIX: Allow remote connections so Docker can reach the DB ---
+- name: Configure MariaDB to listen on all interfaces
+  lineinfile:
+    path: /etc/mysql/mariadb.conf.d/50-server.cnf
+    regexp: '^bind-address'
+    line: 'bind-address = 0.0.0.0'
+  become: yes
+  register: mariadb_config
+
+- name: Restart MariaDB to apply config changes
+  service:
+    name: mariadb
+    state: restarted
+  when: mariadb_config.changed
+  become: yes
+# ---------------------------------------------------------------
+
+- name: Install MySQL Python module (required for ansible mysql modules)
+  apt:
+    name: python3-pymysql
+    state: present
+  become: yes
+
+- name: Set MySQL root password
+  mysql_user:
+    name: root
+    host: localhost
+    password: "{{ db_pass }}"
+    check_implicit_admin: true
+    login_unix_socket: /run/mysqld/mysqld.sock
+  become: yes
+
+- name: Create MySQL config for root
+  copy:
+    dest: /root/.my.cnf
+    content: |
+      [client]
+      user=root
+      password={{ db_pass }}
+    owner: root
+    group: root
+    mode: '0600'
+  become: yes
+
+- name: Create database
+  mysql_db:
+    name: "{{ db_name }}"
+    state: present
+  become: yes
+
+- name: Create application user
+  mysql_user:
+    name: "{{ db_user }}"
+    password: "{{ db_pass }}"
+    priv: "{{ db_name }}.*:ALL"
+    host: '%'   # <--- FIX: Changed from default to '%' to allow Docker connection
+    state: present
+  become: yes

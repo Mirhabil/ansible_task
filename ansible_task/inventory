@@ -1,0 +1,2 @@
+[ubuntu]
+192.168.248.135 ansible_user=akshin
